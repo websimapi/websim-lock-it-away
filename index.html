@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lock It Away</title>
+  <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.development.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      margin: 0;
+      padding: 0;
+      background-color: #f7f9fc;
+      color: #333;
+    }
+    
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    
+    .header {
+      text-align: center;
+      margin-bottom: 30px;
+    }
+    
+    .header h1 {
+      font-size: 2.5rem;
+      margin-bottom: 0;
+      color: #2c3e50;
+    }
+    
+    .header p {
+      color: #7f8c8d;
+      margin-top: 10px;
+    }
+    
+    .message-form {
+      background-color: white;
+      padding: 25px;
+      border-radius: 10px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+      margin-bottom: 30px;
+    }
+    
+    .message-input {
+      width: 100%;
+      min-height: 120px;
+      padding: 15px;
+      border: 1px solid #ddd;
+      border-radius: 5px;
+      font-size: 1rem;
+      margin-bottom: 15px;
+      resize: vertical;
+      box-sizing: border-box;
+    }
+    
+    .submit-btn {
+      background-color: #3498db;
+      color: white;
+      border: none;
+      padding: 12px 25px;
+      border-radius: 5px;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+    
+    .submit-btn:hover {
+      background-color: #2980b9;
+    }
+    
+    .submit-btn:disabled {
+      background-color: #bdc3c7;
+      cursor: not-allowed;
+    }
+    
+    .message-gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 20px;
+    }
+    
+    .message-card {
+      background-color: white;
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      transition: transform 0.3s;
+    }
+    
+    .message-card:hover {
+      transform: translateY(-5px);
+    }
+    
+    .encrypted-message {
+      background-color: #f1f1f1;
+      padding: 15px;
+      margin: 10px 0;
+      border-radius: 5px;
+      font-family: monospace;
+      word-break: break-all;
+      max-height: 100px;
+      overflow-y: auto;
+      font-size: 0.8rem;
+    }
+    
+    .ai-response {
+      padding: 10px 0;
+      color: #34495e;
+      border-top: 1px solid #eee;
+      margin-top: 10px;
+    }
+    
+    .user-info {
+      display: flex;
+      align-items: center;
+      margin-bottom: 15px;
+    }
+    
+    .user-avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      margin-right: 10px;
+    }
+    
+    .username {
+      font-weight: bold;
+      color: #2c3e50;
+    }
+    
+    .timestamp {
+      font-size: 0.8rem;
+      color: #95a5a6;
+      margin-left: auto;
+    }
+    
+    .loading-indicator {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100px;
+    }
+    
+    .spinner {
+      border: 4px solid rgba(0, 0, 0, 0.1);
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border-left-color: #3498db;
+      animation: spin 1s linear infinite;
+    }
+    
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    
+    .lock-icon {
+      width: 80px;
+      height: 80px;
+      margin: 0 auto 20px;
+      display: block;
+    }
+    
+    .lock-icon svg {
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+    
+    function App() {
+      const [message, setMessage] = useState('');
+      const [isSubmitting, setIsSubmitting] = useState(false);
+      const room = new WebsimSocket();
+      const messages = React.useSyncExternalStore(
+        room.collection('encrypted_message').subscribe,
+        room.collection('encrypted_message').getList
+      );
+      
+      // Generate a complex encryption key set
+      const generateEncryptionKeys = () => {
+        const keys = {
+          aes: CryptoJS.lib.WordArray.random(32).toString(), // 256-bit key
+          des: CryptoJS.lib.WordArray.random(24).toString(), // 192-bit key
+          rc4: CryptoJS.lib.WordArray.random(16).toString(), // 128-bit key
+          rabbit: CryptoJS.lib.WordArray.random(16).toString(), // 128-bit key
+          salt: CryptoJS.lib.WordArray.random(128/8).toString()
+        };
+        return keys;
+      };
+      
+      // Multi-layer encryption
+      const encryptMessage = (message, keys) => {
+        // First layer: AES encryption
+        let encrypted = CryptoJS.AES.encrypt(message, keys.aes).toString();
+        
+        // Second layer: Triple DES
+        encrypted = CryptoJS.TripleDES.encrypt(encrypted, keys.des).toString();
+        
+        // Third layer: RC4
+        encrypted = CryptoJS.RC4.encrypt(encrypted, keys.rc4).toString();
+        
+        // Fourth layer: Rabbit
+        encrypted = CryptoJS.Rabbit.encrypt(encrypted, keys.rabbit).toString();
+        
+        // Final layer: PBKDF2-based key derivation with high iteration count
+        const key = CryptoJS.PBKDF2(
+          CryptoJS.lib.WordArray.random(16).toString(), 
+          keys.salt, 
+          { keySize: 256/32, iterations: 10000 }
+        );
+        
+        encrypted = CryptoJS.AES.encrypt(encrypted, key.toString()).toString();
+        
+        return encrypted;
+      };
+      
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        if (!message.trim() || isSubmitting) return;
+        
+        setIsSubmitting(true);
+        
+        try {
+          // Step 1: Generate keys
+          const keys = generateEncryptionKeys();
+          
+          // Step 2: Get AI analysis of the message
+          const completion = await websim.chat.completions.create({
+            messages: [
+              {
+                role: "system",
+                content: `You are an empathetic AI that analyzes messages users want to lock away forever. 
+                Provide a thoughtful reflection on how the user might be feeling based on their message, 
+                without repeating or directly referencing any specific content from their message. 
+                Keep your response between 2-4 sentences. Be compassionate and thoughtful.`
+              },
+              {
+                role: "user",
+                content: message
+              }
+            ]
+          });
+          
+          const aiResponse = completion.content;
+          
+          // Step 3: Encrypt the message
+          const encryptedMessage = encryptMessage(message, keys);
+          
+          // Step 4: Store in database
+          await room.collection('encrypted_message').create({
+            encrypted_content: encryptedMessage,
+            ai_response: aiResponse
+          });
+          
+          // Step 5: Clear message and reset state
+          setMessage('');
+        } catch (error) {
+          console.error("Error processing message:", error);
+          alert("There was an error processing your message. Please try again.");
+        } finally {
+          setIsSubmitting(false);
+        }
+      };
+      
+      return (
+        <div className="container">
+          <div className="header">
+            <div className="lock-icon">
+              <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M19 11H5C3.89543 11 3 11.8954 3 13V20C3 21.1046 3.89543 22 5 22H19C20.1046 22 21 21.1046 21 20V13C21 11.8954 20.1046 11 19 11Z" stroke="#3498db" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                <path d="M7 11V7C7 5.93913 7.42143 4.92172 8.17157 4.17157C8.92172 3.42143 9.93913 3 11 3H13C14.0609 3 15.0783 3.42143 15.8284 4.17157C16.5786 4.92172 17 5.93913 17 7V11" stroke="#3498db" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                <path d="M12 16.5C12.8284 16.5 13.5 15.8284 13.5 15C13.5 14.1716 12.8284 13.5 12 13.5C11.1716 13.5 10.5 14.1716 10.5 15C10.5 15.8284 11.1716 16.5 12 16.5Z" fill="#3498db" stroke="#3498db" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </div>
+            <h1>Lock It Away</h1>
+            <p>Share your thoughts, and they'll be encrypted forever. No one will ever read them again.</p>
+          </div>
+          
+          <form className="message-form" onSubmit={handleSubmit}>
+            <textarea
+              className="message-input"
+              placeholder="Type your message here..."
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              disabled={isSubmitting}
+            ></textarea>
+            <button 
+              className="submit-btn" 
+              type="submit" 
+              disabled={!message.trim() || isSubmitting}
+            >
+              {isSubmitting ? 'Locking away...' : 'Lock it away forever'}
+            </button>
+          </form>
+          
+          <h2>Locked Messages</h2>
+          
+          <div className="message-gallery">
+            {messages.length === 0 ? (
+              <p>No messages have been locked away yet.</p>
+            ) : (
+              messages.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).map(item => (
+                <div className="message-card" key={item.id}>
+                  <div className="user-info">
+                    <img 
+                      src={`https://images.websim.ai/avatar/${item.username}`}
+                      alt={`${item.username}'s avatar`}
+                      className="user-avatar"
+                    />
+                    <span className="username">{item.username}</span>
+                    <span className="timestamp">
+                      {new Date(item.created_at).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <div className="encrypted-message">
+                    {item.encrypted_content.substring(0, 200)}...
+                  </div>
+                  <div className="ai-response">
+                    {item.ai_response}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      );
+    }
+    
+    ReactDOM.createRoot(document.getElementById('app')).render(<App />);
+  </script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+
